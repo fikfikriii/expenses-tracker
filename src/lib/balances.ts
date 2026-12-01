@@ -122,14 +122,17 @@ export class BalanceBook {
   /**
    * Money that moved without being logged, per snapshot: real balance minus expected.
    * Investment accounts are left out because their value moves with the market.
+   * `diff` is in the account's currency; use `diffIdr` for anything summed across accounts.
    */
-  unrecorded(): { accountId: number; takenOn: string; diff: number }[] {
-    const out: { accountId: number; takenOn: string; diff: number }[] = [];
+  unrecorded(): { accountId: number; takenOn: string; diff: number; diffIdr: number }[] {
+    const out: { accountId: number; takenOn: string; diff: number; diffIdr: number }[] = [];
     for (const acc of this.accounts) {
       if (isInvestment(acc)) continue;
       for (const s of this.snapshots(acc.id)) {
         const expected = this.expectedAt(acc.id, s.takenOn);
-        if (expected !== null) out.push({ accountId: acc.id, takenOn: s.takenOn, diff: s.balance - expected });
+        if (expected === null) continue;
+        const diff = s.balance - expected;
+        out.push({ accountId: acc.id, takenOn: s.takenOn, diff, diffIdr: this.toIdr(acc.id, diff, s.takenOn) });
       }
     }
     return out;
@@ -139,7 +142,7 @@ export class BalanceBook {
   unrecordedBetween(start: string, end: string): number {
     return this.unrecorded()
       .filter((u) => u.takenOn >= start && u.takenOn <= end)
-      .reduce((s, u) => s + this.toIdr(u.accountId, u.diff, u.takenOn), 0);
+      .reduce((s, u) => s + u.diffIdr, 0);
   }
 
   /**

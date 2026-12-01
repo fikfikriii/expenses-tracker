@@ -3,7 +3,8 @@ import { BalanceForm } from "@/components/balance-form";
 import { formatDateId, formatPeriodId, formatRupiah, periodKey, todayJakarta } from "@/lib/dates";
 import { isInvestment } from "@/lib/balances";
 import { accountTypeLabel } from "@/lib/labels";
-import { listAllAccounts, listSnapshots, loadBalanceBook } from "@/lib/ledger";
+import { listAllAccounts, listAllCategories, listSnapshots, loadBalanceBook } from "@/lib/ledger";
+import { SettleForm } from "@/components/settle-form";
 import { isOwner } from "@/lib/users";
 import { removeFxRate, removeSnapshot } from "../actions";
 import { formatMoney } from "@/lib/money";
@@ -16,10 +17,11 @@ const signed = (n: number) => `${n < 0 ? "−" : "+"}${formatRupiah(Math.abs(n))
 export default async function BalancesPage() {
   const user = await requireUser();
   const today = todayJakarta();
-  const [book, accounts, snapshots] = await Promise.all([
+  const [book, accounts, snapshots, categories] = await Promise.all([
     loadBalanceBook(user.id),
     listAllAccounts(user.id),
     listSnapshots(user.id),
+    listAllCategories(user.id),
   ]);
   const rates = await listRates();
   const canEditRates = user.telegramId !== null && isOwner(user.telegramId);
@@ -29,13 +31,26 @@ export default async function BalancesPage() {
   const riskMix = book.riskBreakdown(today);
   const hasUsd = accounts.some((a) => a.currency === "USD");
 
+  // Categories offered when logging a difference, with a likely default first guess.
+  const settleOptions = (kind: "income" | "expense") => {
+    const list = categories.filter((c) => !c.archived && c.kind === kind);
+    const guess =
+      (kind === "income" ? list.find((c) => /bunga/i.test(c.name)) : undefined) ?? list.find((c) => /lain/i.test(c.name));
+    return {
+      categories: list.map((c) => ({ id: c.id, name: `${c.icon} ${c.name}`.trim() })),
+      defaultCategoryId: (guess ?? list[0])?.id,
+    };
+  };
+  const incomeOptions = settleOptions("income");
+  const expenseOptions = settleOptions("expense");
+
   // Unrecorded money per budget period (see /gajian), newest first.
-  const byMonth = new Map<string, { diff: number; parts: { accountId: number; diff: number }[] }>();
+  const byMonth = new Map<string, { diff: number; parts: { accountId: number; takenOn: string; diff: number }[] }>();
   for (const u of book.unrecorded()) {
     const m = periodKey(u.takenOn, user.monthStartDay);
     const e = byMonth.get(m) ?? { diff: 0, parts: [] };
-    e.diff += u.diff;
-    e.parts.push({ accountId: u.accountId, diff: u.diff });
+    e.diff += u.diffIdr;
+    e.parts.push({ accountId: u.accountId, takenOn: u.takenOn, diff: u.diff });
     byMonth.set(m, e);
   }
   const months = [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0]));
@@ -95,7 +110,9 @@ export default async function BalancesPage() {
         <p className="text-sm text-muted">
           Saldo asli dikurangi perkiraan (cek sebelumnya + transaksi tercatat). Transfer antar akun saling
           nutup, jadi sisanya: <b>plus</b> = bunga, cashback, pemasukan yang belum dicatat; <b>minus</b> =
-          pengeluaran yang belum dicatat. Investasi nggak dihitung karena nilainya ikut pasar.
+          pengeluaran yang belum dicatat. Investasi nggak dihitung karena nilainya ikut pasar. Kalau transaksi
+          aslinya masih ingat, catat dengan tanggal aslinya. Kalau nggak (misal bunga harian), catat sebagai
+          penyesuaian.
         </p>
         {months.length === 0 ? (
           <p className="py-4 text-center text-sm text-muted">
@@ -112,12 +129,29 @@ export default async function BalancesPage() {
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-x-4 text-xs text-muted">
-                  {e.parts.map((p, i) => (
-                    <span key={i}>
-                      {name.get(p.accountId)}: {p.diff === 0 ? "pas" : `${p.diff < 0 ? "−" : "+"}${formatMoney(Math.abs(p.diff), cur(p.accountId))}`}
-                    </span>
+                  {e.parts.filter((p) => p.diff === 0).map((p) => (
+                    <span key={`${p.accountId}-${p.takenOn}`}>{name.get(p.accountId)}: pas</span>
                   ))}
                 </div>
+                {e.parts.filter((p) => p.diff !== 0).map((p) => {
+                  const amountLabel = formatMoney(Math.abs(p.diff), cur(p.accountId));
+                  return (
+                    // The amount is in the key so the form starts fresh when the difference changes.
+                    <div key={`${p.accountId}-${p.takenOn}-${p.diff}`} className="flex flex-col gap-1 text-xs text-muted">
+                      <span>
+                        {name.get(p.accountId)}: {p.diff < 0 ? "−" : "+"}{amountLabel} · cek {formatDateId(p.takenOn)}
+                      </span>
+                      <SettleForm
+                        accountId={p.accountId}
+                        takenOn={p.takenOn}
+                        diff={p.diff}
+                        dateLabel={formatDateId(p.takenOn)}
+                        amountLabel={amountLabel}
+                        {...(p.diff > 0 ? incomeOptions : expenseOptions)}
+                      />
+                    </div>
+                  );
+                })}
               </li>
             ))}
           </ul>

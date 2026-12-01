@@ -48,7 +48,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
     .sort((a, b) => (a.maturityOn ?? "9999-12-31").localeCompare(b.maturityOn ?? "9999-12-31") || a.id - b.id);
   const depositTotal = deposits.reduce((sum, d) => sum + book.valueIdr(d.id, asOf), 0);
   const unrecordedParts = book.unrecorded().filter((u) => u.takenOn >= start && u.takenOn <= end);
-  const unrecorded = unrecordedParts.reduce((s, u) => s + u.diff, 0);
+  const unrecorded = unrecordedParts.reduce((s, u) => s + u.diffIdr, 0);
   const trend = netWorthTrend(book, month, today, 12, day);
   const expenseCats = summary.byCategory.filter((c) => c.kind === "expense");
   const maxCat = Math.max(1, ...expenseCats.map((c) => c.total));

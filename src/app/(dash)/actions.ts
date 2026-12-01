@@ -20,6 +20,7 @@ import {
   deleteTransaction,
   listAllAccounts,
   listAllCategories,
+  loadBalanceBook,
   saveSnapshots,
   setBudget,
   updateAccount,
@@ -210,6 +211,35 @@ export async function removeSnapshot(f: FormData) {
   const id = int(f, "id");
   if (id) await deleteSnapshot(user.id, id);
   refresh();
+}
+
+/** Logs one balance check's unrecorded money as a transaction, so the difference becomes zero. */
+export async function settleUnrecorded(_prev: FormState, f: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const accountId = int(f, "accountId");
+  const categoryId = int(f, "categoryId");
+  const takenOn = str(f, "takenOn");
+  const [book, cats] = await Promise.all([loadBalanceBook(user.id), listAllCategories(user.id)]);
+  const part = book.unrecorded().find((u) => u.accountId === accountId && u.takenOn === takenOn);
+  // The amount comes from the server. A stale page (or a second click) must not log it twice.
+  if (!part || part.diff === 0 || part.diff !== Number(str(f, "diff"))) {
+    refresh();
+    return { error: "Selisihnya udah berubah. Muat ulang halaman, terus cek lagi." };
+  }
+  const type = part.diff > 0 ? "income" : "expense";
+  if (!cats.some((c) => c.id === categoryId && c.kind === type)) return { error: "Kategori nggak valid." };
+  await createTransaction(user.id, {
+    type,
+    amount: Math.abs(part.diff),
+    toAmount: null,
+    occurredOn: part.takenOn,
+    accountId: part.accountId,
+    toAccountId: null,
+    categoryId,
+    note: "Penyesuaian saldo",
+  });
+  refresh();
+  return { ok: true };
 }
 
 // Exchange rates are shared by every user, so only the owner may change them.

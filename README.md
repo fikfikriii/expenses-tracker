@@ -95,6 +95,8 @@ Buka domain Vercel lu, login pakai **username Telegram** (tanpa `@`) dan **passw
 
 ### Saldo dan selisih tak tercatat
 
+Di halaman Saldo, selisih tiap akun bisa langsung dicatat lewat **Catat sebagai penyesuaian** (misalnya buat bunga harian). Plus jadi pemasukan, minus jadi pengeluaran, di tanggal cek saldonya. Hasilnya transaksi biasa, jadi kalau nanti ingat transaksi aslinya, kurangi atau hapus penyesuaiannya biar nggak kehitung dua kali.
+
 Saldo akun = **cek saldo terakhir** + transaksi yang dicatat sesudahnya (kalau belum pernah cek: saldo awal + semua transaksi). Jadi transfer antar akun nggak wajib dicatat: tiap cek saldo, angkanya balik ke angka asli.
 
 Tiap cek saldo dibandingin sama perkiraan (cek sebelumnya + transaksi tercatat). Karena transfer antar akun saling nutup, total selisihnya = **bunga/cashback/pemasukan yang lupa dicatat** (plus) atau **pengeluaran yang lupa dicatat** (minus). Selisih ini nggak masuk grafik pengeluaran.

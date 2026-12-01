@@ -179,6 +179,19 @@ describe("USD accounts", () => {
     expect(book.valueIdr(9, "2026-11-10")).toBe(16_000_000);
     expect(book.totals("2026-11-30")).toEqual({ cash: -16_300_000, investment: 18_150_000, netWorth: 1_850_000 });
   });
+  it("converts unrecorded dollars to rupiah at the rate of the check", () => {
+    const b = new BalanceBook(
+      [{ id: 9, type: "bank", initialBalance: 0, currency: "USD" as const }],
+      [
+        { accountId: 9, takenOn: "2026-10-31", balance: 100_000 },
+        { accountId: 9, takenOn: "2026-11-30", balance: 99_000 }, // $10 missing
+      ],
+      [],
+      rates,
+    );
+    expect(b.unrecorded()).toEqual([{ accountId: 9, takenOn: "2026-11-30", diff: -1_000, diffIdr: -165_000 }]);
+    expect(b.unrecordedBetween("2026-11-01", "2026-11-30")).toBe(-165_000);
+  });
   it("counts the rupiah paid as capital", () => {
     expect(book.capitalIdr(9, "2026-11-30")).toBe(16_300_000);
   });
