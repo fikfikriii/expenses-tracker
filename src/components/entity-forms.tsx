@@ -3,7 +3,9 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { saveAccount, saveCategory, type FormState } from "@/app/(dash)/actions";
 import { ACCOUNT_TYPES } from "@/lib/labels";
-import { toInputValue } from "@/lib/money";
+import { formatMoney, toInputValue } from "@/lib/money";
+import { addMonths, netInterest, DEFAULT_INTEREST_TAX, MAX_TENOR_MONTHS, type InterestSchedule } from "@/lib/deposit";
+import { parseRate } from "@/lib/maturity";
 import { ASSET_PRESETS, RISKS } from "@/lib/risk";
 
 
@@ -21,9 +23,17 @@ function useResetOnSuccess(state: FormState, isNew: boolean) {
   return ref;
 }
 
-export function AccountForm({ account }: {
+type BankOption = { id: number; name: string; currency: "IDR" | "USD" };
+
+export function AccountForm({ account, banks, balance }: {
+  /** Accounts that can receive deposit interest. */
+  banks: BankOption[];
+  /** Current balance, used to show the interest estimate. */
+  balance?: number;
   account?: {
     id: number; name: string; type: string; risk: string | null; interestRate: number | null; maturityOn: string | null; aliases: string[];
+    startOn: string | null; tenorMonths: number | null; aro: boolean; interestSchedule: InterestSchedule;
+    interestTax: number; interestAmount: number | null; payoutAccountId: number | null;
     initialBalance: number; isDefault: boolean; archived: boolean; currency: "IDR" | "USD";
   };
 }) {
@@ -31,6 +41,7 @@ export function AccountForm({ account }: {
   const ref = useResetOnSuccess(state, !account);
   const [type, setType] = useState(account?.type ?? "bank");
   const [risk, setRisk] = useState(account?.risk ?? "");
+  const [currency, setCurrency] = useState<"IDR" | "USD">(account?.currency ?? "IDR");
   return (
     <form ref={ref} action={action} className="grid gap-3 sm:grid-cols-2">
       {account && <input type="hidden" name="id" value={account.id} />}
@@ -70,26 +81,11 @@ export function AccountForm({ account }: {
         </>
       )}
       {type === "deposit" && (
-        <>
-          <label className="label">
-            Bunga per tahun (%)
-            <input
-              name="interestRate"
-              inputMode="decimal"
-              defaultValue={account?.interestRate ?? ""}
-              placeholder="6 / 6,5"
-              className="input"
-            />
-          </label>
-          <label className="label">
-            Tanggal jatuh tempo
-            <input type="date" name="maturityOn" defaultValue={account?.maturityOn ?? ""} className="input" />
-          </label>
-        </>
+        <DepositFields key={`${account?.startOn}-${account?.maturityOn}`} account={account} banks={banks.filter((b) => b.id !== account?.id && b.currency === currency)} balance={balance} currency={currency} />
       )}
       <label className="label">
         Mata uang
-        <select name="currency" defaultValue={account?.currency ?? "IDR"} className="input">
+        <select name="currency" value={currency} onChange={(e) => setCurrency(e.target.value as "IDR" | "USD")} className="input">
           <option value="IDR">IDR (Rupiah)</option>
           <option value="USD">USD (Dolar)</option>
         </select>
@@ -128,6 +124,108 @@ export function AccountForm({ account }: {
         <Status state={state} isNew={!account} />
       </div>
     </form>
+  );
+}
+
+function DepositFields({ account, banks, balance, currency }: {
+  account?: Parameters<typeof AccountForm>[0]["account"];
+  banks: BankOption[];
+  balance?: number;
+  currency: "IDR" | "USD";
+}) {
+  const [rate, setRate] = useState(String(account?.interestRate ?? ""));
+  const [startOn, setStartOn] = useState(account?.startOn ?? "");
+  const [tenor, setTenor] = useState(String(account?.tenorMonths ?? ""));
+  const [maturity, setMaturity] = useState(account?.maturityOn ?? "");
+  const [schedule, setSchedule] = useState<InterestSchedule>(account?.interestSchedule ?? "maturity");
+  const [tax, setTax] = useState(String(account?.interestTax ?? DEFAULT_INTEREST_TAX));
+
+  const months = (v: string) => {
+    const n = Number(v);
+    return Number.isInteger(n) && n >= 1 && n <= MAX_TENOR_MONTHS ? n : null;
+  };
+  /** Refills the maturity date when the start or tenor changes. It stays editable. */
+  const fillMaturity = (start: string, t: string) => {
+    const n = months(t);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(start) && n) setMaturity(addMonths(start, n));
+  };
+
+  const yearly = parseRate(rate);
+  const taxRate = tax.trim() === "" ? DEFAULT_INTEREST_TAX : parseRate(tax);
+  const perPayment = schedule === "monthly" ? 1 : months(tenor);
+  const estimate =
+    balance !== undefined && balance > 0 && yearly !== null && taxRate !== null && perPayment
+      ? formatMoney(netInterest(balance, yearly, perPayment, taxRate), currency)
+      : null;
+
+  return (
+    <>
+      <label className="label">
+        Tanggal mulai
+        <input
+          type="date"
+          name="startOn"
+          value={startOn}
+          onChange={(e) => { setStartOn(e.target.value); fillMaturity(e.target.value, tenor); }}
+          className="input"
+        />
+      </label>
+      <label className="label">
+        Tenor (bulan)
+        <input
+          name="tenorMonths"
+          inputMode="numeric"
+          value={tenor}
+          onChange={(e) => { setTenor(e.target.value); fillMaturity(startOn, e.target.value); }}
+          placeholder="1 / 3 / 6 / 12"
+          className="input"
+        />
+      </label>
+      <label className="label">
+        Jatuh tempo (terisi otomatis, bisa diubah)
+        <input type="date" name="maturityOn" value={maturity} onChange={(e) => setMaturity(e.target.value)} className="input" />
+      </label>
+      <label className="label">
+        Bunga per tahun (%)
+        <input name="interestRate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="6 / 6,5" className="input" />
+      </label>
+      <label className="label">
+        Bunga dibayar
+        <select name="interestSchedule" value={schedule} onChange={(e) => setSchedule(e.target.value as InterestSchedule)} className="input">
+          <option value="maturity">Saat jatuh tempo</option>
+          <option value="monthly">Tiap bulan</option>
+        </select>
+      </label>
+      <label className="label">
+        Pajak bunga (%)
+        <input name="interestTax" inputMode="decimal" value={tax} onChange={(e) => setTax(e.target.value)} placeholder="20" className="input" />
+      </label>
+      <label className="label">
+        Nominal bunga bersih per pembayaran
+        <input
+          name="interestAmount"
+          inputMode="decimal"
+          defaultValue={account?.interestAmount != null ? toInputValue(account.interestAmount, account.currency) : ""}
+          placeholder={estimate ? `otomatis: ±${estimate}` : "otomatis dari saldo"}
+          className="input"
+        />
+        <span className="text-xs font-normal text-muted">Kosongin biar dihitung otomatis. Isi kalau angka dari bank beda.</span>
+      </label>
+      <label className="label">
+        Bunga masuk ke
+        <select name="payoutAccountId" defaultValue={account?.payoutAccountId ?? ""} className="input">
+          <option value="">Deposito ini (nambah pokok)</option>
+          {banks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+      </label>
+      <label className="flex items-center gap-2 text-sm sm:col-span-2">
+        <input type="checkbox" name="aro" defaultChecked={account?.aro} /> ARO (diperpanjang otomatis pas jatuh tempo)
+      </label>
+      <p className="text-xs text-muted sm:col-span-2">
+        Kalau tanggal mulai, tenor, dan bunga (atau nominalnya) keisi, bunga dicatat otomatis sebagai pemasukan di tanggal bayar.
+        Pembayaran sebelum hari ini nggak dibuat.
+      </p>
+    </>
   );
 }
 

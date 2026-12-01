@@ -1,4 +1,4 @@
-import { isInvestment } from "@/lib/balances";
+import { isDeposit, isInvestment } from "@/lib/balances";
 import { requireUser } from "@/lib/session";
 import { AccountForm } from "@/components/entity-forms";
 import { accountTypeLabel } from "@/lib/labels";
@@ -11,17 +11,19 @@ import { accountBalances, listAllAccounts } from "@/lib/ledger";
 export default async function AccountsPage() {
   const user = await requireUser();
   const [accounts, balances] = await Promise.all([listAllAccounts(user.id), accountBalances(user.id)]);
+  const banks = accounts.filter((a) => a.type === "bank" && !a.archived).map((a) => ({ id: a.id, name: a.name, currency: a.currency }));
   return (
     <>
       <h1 className="text-xl font-semibold">Akun</h1>
       <p className="-mt-4 text-sm text-muted">
-        Rekening bank (termasuk tunai dan e-wallet) dan akun investasi. Alias dipakai bot buat ngenalin akun,
+        Rekening bank (termasuk tunai dan e-wallet), akun investasi, dan deposito. Alias dipakai bot buat ngenalin akun,
         misal &quot;50rb bensin pake <b>bca</b>&quot;. Akun default dipakai kalau chat nggak nyebut akun.
       </p>
 
       {[
         { title: "Bank", list: accounts.filter((a) => !isInvestment(a)) },
-        { title: "Investasi", list: accounts.filter((a) => isInvestment(a)) },
+        { title: "Investasi", list: accounts.filter((a) => isInvestment(a) && !isDeposit(a)) },
+        { title: "Deposito", list: accounts.filter(isDeposit) },
       ].map(({ title, list }) => list.length > 0 && (
         <section key={title} className="flex flex-col gap-3">
           <h2 className="text-sm font-medium text-muted">{title}</h2>
@@ -47,7 +49,7 @@ export default async function AccountsPage() {
                   </span>
                 </summary>
                 <div className="mt-4">
-                  <AccountForm account={a} />
+                  <AccountForm account={a} banks={banks} balance={bal} />
                 </div>
               </details>
             );
@@ -57,7 +59,7 @@ export default async function AccountsPage() {
 
       <section className="card flex flex-col gap-3">
         <h2 className="font-medium">➕ Tambah akun</h2>
-        <AccountForm />
+        <AccountForm banks={banks} />
       </section>
     </>
   );

@@ -10,6 +10,14 @@ import { convert, parseFormAmount, type Currency } from "@/lib/money";
 import { createRecurring, deleteRecurring, updateRecurring } from "@/lib/recurring";
 import { todayJakarta, toIsoDate } from "@/lib/dates";
 import { isRisk, type Risk } from "@/lib/risk";
+import {
+  addMonths,
+  currentTerm,
+  paidThroughAfterSave,
+  DEFAULT_INTEREST_TAX,
+  MAX_TENOR_MONTHS,
+  type InterestSchedule,
+} from "@/lib/deposit";
 import { parseRate } from "@/lib/maturity";
 import { currentRate, deleteRate, saveRate } from "@/lib/fx";
 import {
@@ -129,27 +137,89 @@ export async function saveAccount(_prev: FormState, f: FormData): Promise<FormSt
   const initialBalance = raw ? moneyFrom(f, "initialBalance", str(f, "currency") === "USD" ? "USD" : "IDR") : 0;
   if (initialBalance === null) return { error: "Saldo awal nggak kebaca." };
   const maturityRaw = str(f, "maturityOn");
-  const maturity = maturityRaw === "" ? null : validIsoDate(maturityRaw);
+  let maturity = maturityRaw === "" ? null : validIsoDate(maturityRaw);
   if (maturityRaw !== "" && !maturity) return { error: "Tanggal jatuh tempo nggak valid." };
   const rateRaw = str(f, "interestRate");
   const rate = rateRaw === "" ? null : parseRate(rateRaw);
   if (rateRaw !== "" && rate === null) return { error: "Bunga harus angka 0-100, misal 6 atau 6,5." };
   const aliases = splitList(str(f, "aliases"));
   const currency = str(f, "currency") === "USD" ? "USD" : "IDR";
+
+  // Deposit schedule.
+  const startRaw = str(f, "startOn");
+  let startOn = startRaw === "" ? null : validIsoDate(startRaw);
+  if (type === "deposit" && startRaw !== "" && !startOn) return { error: "Tanggal mulai nggak valid." };
+  const tenorRaw = str(f, "tenorMonths");
+  const tenorMonths = tenorRaw === "" ? null : Number(tenorRaw);
+  if (type === "deposit" && tenorMonths !== null && !(Number.isInteger(tenorMonths) && tenorMonths >= 1 && tenorMonths <= MAX_TENOR_MONTHS)) {
+    return { error: `Tenor harus 1-${MAX_TENOR_MONTHS} bulan.` };
+  }
+  const interestSchedule = str(f, "interestSchedule") === "monthly" ? "monthly" : "maturity";
+  const taxRaw = str(f, "interestTax");
+  const interestTax = taxRaw === "" ? DEFAULT_INTEREST_TAX : parseRate(taxRaw);
+  if (type === "deposit" && interestTax === null) return { error: "Pajak harus angka 0-100." };
+  const aro = f.get("aro") === "on";
+  const amountRaw = str(f, "interestAmount");
+  const interestAmount = amountRaw === "" ? null : moneyFrom(f, "interestAmount", currency);
+  if (type === "deposit" && amountRaw !== "" && (interestAmount === null || interestAmount <= 0)) {
+    return { error: "Nominal bunga nggak kebaca." };
+  }
+  const id = int(f, "id");
+  const accs = await listAllAccounts(user.id);
+  const existing = accs.find((a) => a.id === id);
+  const payoutAccountId = int(f, "payoutAccountId");
+  if (type === "deposit" && payoutAccountId !== null) {
+    const target = accs.find((a) => a.id === payoutAccountId);
+    if (!target || target.id === id || target.type !== "bank" || target.currency !== currency) {
+      return { error: "Rekening penerima bunga harus akun bank dengan mata uang yang sama." };
+    }
+  }
+  let interestPaidThrough: string | null = null;
+  if (type === "deposit" && startOn && tenorMonths) {
+    maturity ??= addMonths(startOn, tenorMonths);
+    if (maturity <= startOn) return { error: "Jatuh tempo harus sesudah tanggal mulai." };
+    const today = todayJakarta();
+    // Also true when interest was off before (archived, or nothing to calculate), so that turning it
+    // back on doesn't log old payments. An untouched schedule is left alone so the cron can catch up.
+    const changed =
+      !existing ||
+      existing.startOn !== startOn ||
+      existing.tenorMonths !== tenorMonths ||
+      existing.maturityOn !== maturity ||
+      existing.interestSchedule !== interestSchedule ||
+      existing.aro !== aro ||
+      existing.archived ||
+      (existing.interestRate === null && existing.interestAmount === null);
+    if (aro && changed) {
+      const term = currentTerm({ startOn, tenorMonths, maturityOn: maturity, interestSchedule }, today);
+      startOn = term.startOn;
+      maturity = term.maturityOn;
+    }
+    interestPaidThrough = paidThroughAfterSave(existing?.interestPaidThrough ?? null, changed, today);
+  }
+
+  const deposit = type === "deposit";
   const input = {
     name,
     type,
     currency: currency as Currency,
     risk: (type === "investment" || type === "deposit") && isRisk(str(f, "risk")) ? (str(f, "risk") as Risk) : null,
-    interestRate: type === "deposit" ? rate : null,
-    maturityOn: type === "deposit" ? maturity : null,
+    interestRate: deposit ? rate : null,
+    maturityOn: deposit ? maturity : null,
+    startOn: deposit ? startOn : null,
+    tenorMonths: deposit ? tenorMonths : null,
+    aro: deposit && aro,
+    interestSchedule: interestSchedule as InterestSchedule,
+    interestTax: interestTax ?? DEFAULT_INTEREST_TAX,
+    interestAmount: deposit ? interestAmount : null,
+    payoutAccountId: deposit ? payoutAccountId : null,
+    interestPaidThrough,
     aliases,
     initialBalance,
     isDefault: f.get("isDefault") === "on",
     archived: f.get("archived") === "on",
   };
   if (input.isDefault && input.archived) return { error: "Akun default nggak bisa diarsipkan." };
-  const id = int(f, "id");
   try {
     if (id) await updateAccount(user.id, id, input);
     else await createAccount(user.id, input);

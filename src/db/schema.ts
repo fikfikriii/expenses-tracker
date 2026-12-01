@@ -83,6 +83,21 @@ export const accounts = pgTable(
     // Time deposits (type "deposit"): yearly interest rate in percent, and the day it matures.
     interestRate: doublePrecision("interest_rate"),
     maturityOn: date("maturity_on", { mode: "string" }),
+    // Start of the running term and its length. With a start, tenor and maturity date, the daily cron
+    // logs the interest by itself.
+    startOn: date("start_on", { mode: "string" }),
+    tenorMonths: integer("tenor_months"),
+    // Automatic roll over: a new term starts at maturity.
+    aro: boolean("aro").notNull().default(false),
+    interestSchedule: text("interest_schedule", { enum: ["monthly", "maturity"] }).notNull().default("maturity"),
+    // Tax on interest, percent.
+    interestTax: doublePrecision("interest_tax").notNull().default(20),
+    // Fixed interest per payment after tax, replacing the calculation. Null = calculate.
+    interestAmount: bigint("interest_amount", { mode: "number" }),
+    // Bank account that receives the interest; null = it stays in the deposit. Checked in saveAccount.
+    payoutAccountId: integer("payout_account_id"),
+    // Payments up to this day are done (or predate the schedule).
+    interestPaidThrough: date("interest_paid_through", { mode: "string" }),
     // Extra words the bot accepts for this account, e.g. ["bca", "m-banking"].
     aliases: text("aliases").array().notNull().default([]),
     initialBalance: bigint("initial_balance", { mode: "number" }).notNull().default(0),

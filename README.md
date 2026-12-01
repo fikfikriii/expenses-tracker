@@ -93,6 +93,15 @@ Buka domain Vercel lu, login pakai **username Telegram** (tanpa `@`) dan **passw
 - **Analitik**: pemasukan vs pengeluaran per bulan, pengeluaran per kategori per bulan, dan per akun (3, 6, atau 12 bulan).
 - **Saldo**: catat saldo asli tiap akun (akhir bulan), lihat selisih tak tercatat dan riwayat cek saldo.
 
+### Bunga deposito otomatis
+
+Di akun tipe **Deposito**, isi tanggal mulai, tenor, dan bunga per tahun. Jatuh tempo terisi otomatis (bisa diubah). Cron harian (19.00 WIB) nyatet bunga sebagai pemasukan di tanggal bayar tanpa konfirmasi, terus bot ngabarin. Kategorinya yang namanya mengandung "bunga", kalau nggak ada pakai "Pemasukan Lain".
+
+- Nominal otomatis = saldo deposito sehari sebelum tanggal bayar × bunga × bulan/12, dipotong pajak (bawaan 20%). Ini perkiraan; kalau angka bank beda, isi **Nominal bunga bersih per pembayaran**.
+- Bunga bisa dibayar tiap bulan atau saat jatuh tempo, ke deposito itu sendiri atau ke akun bank.
+- **ARO**: tanggal mulai dan jatuh tempo maju sendiri tiap tenor selesai.
+- Pembayaran sebelum hari disimpan nggak dibuat. Jangan bikin transaksi rutin buat bunga yang sama biar nggak dobel.
+
 ### Saldo dan selisih tak tercatat
 
 Di halaman Saldo, selisih tiap akun bisa langsung dicatat lewat **Catat sebagai penyesuaian** (misalnya buat bunga harian). Plus jadi pemasukan, minus jadi pengeluaran, di tanggal cek saldonya. Hasilnya transaksi biasa, jadi kalau nanti ingat transaksi aslinya, kurangi atau hapus penyesuaiannya biar nggak kehitung dua kali.
